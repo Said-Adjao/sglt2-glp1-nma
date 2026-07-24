@@ -1,0 +1,183 @@
+
+---
+title: "Network Meta-Analysis: SGLT2 Inhibitors vs. GLP-1 Receptor Agonists on MACE"
+subtitle: "An indirect comparison via placebo-controlled trials"
+author: "Said Adjao"
+date: today
+format:
+  html:
+    toc: true
+    number-sections: true
+    embed-resources: true
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+
+library(tidyverse)
+library(netmeta)
+
+nma_data <- tibble(
+  study  = c("EMPA-REG", "CANVAS", "DECLARE-TIMI 58", "VERTIS-CV",
+             "LEADER", "SUSTAIN-6", "REWIND", "PIONEER 6"),
+  treat1 = c("SGLT2i", "SGLT2i", "SGLT2i", "SGLT2i",
+             "GLP1", "GLP1", "GLP1", "GLP1"),
+  treat2 = "Placebo",
+  hr     = c(0.86, 0.86, 0.93, 0.97, 0.87, 0.74, 0.88, 0.79),
+  lower  = c(0.74, 0.75, 0.84, 0.85, 0.78, 0.58, 0.79, 0.57),
+  upper  = c(0.99, 0.97, 1.03, 1.11, 0.97, 0.95, 0.99, 1.10)
+) %>%
+  mutate(TE = log(hr), seTE = (log(upper) - log(lower)) / (2 * 1.96))
+
+net <- netmeta(
+  TE = TE, seTE = seTE, treat1 = treat1, treat2 = treat2,
+  studlab = study, data = nma_data, sm = "HR",
+  common = FALSE, random = TRUE, reference.group = "Placebo"
+)
+
+s <- summary(net)
+sglt2_vs_glp1 <- exp(net$TE.random["SGLT2i","GLP1"])
+sglt2_vs_glp1_lower <- exp(net$lower.random["SGLT2i","GLP1"])
+sglt2_vs_glp1_upper <- exp(net$upper.random["SGLT2i","GLP1"])
+```
+
+## Summary
+
+This analysis uses network meta-analysis (NMA) to indirectly compare SGLT2
+inhibitors and GLP-1 receptor agonists on major adverse cardiovascular events
+(MACE) — a comparison never directly tested head-to-head in a randomized trial.
+Evidence was drawn from four SGLT2i and four GLP-1RA placebo-controlled
+cardiovascular outcome trials. The indirect estimate found **no statistically
+significant difference** between the two drug classes (HR
+**`r round(sglt2_vs_glp1, 2)`**, 95% CI `r round(sglt2_vs_glp1_lower, 2)`–`r round(sglt2_vs_glp1_upper, 2)`),
+though the point estimate modestly favors SGLT2i.
+
+## Background
+
+SGLT2 inhibitors and GLP-1 receptor agonists have each demonstrated
+cardiovascular benefit versus placebo, but no randomized trial has compared them
+directly on MACE. Network meta-analysis allows an indirect comparison by
+triangulating both drug classes' trial evidence through their shared comparator
+(placebo), providing evidence to inform a question neither class of trial alone
+can answer.
+
+## Methods
+
+### Network structure
+
+Evidence was drawn from four SGLT2 inhibitor cardiovascular outcome trials
+(EMPA-REG OUTCOME, CANVAS, DECLARE-TIMI 58, VERTIS-CV) and four GLP-1 receptor
+agonist trials (LEADER, SUSTAIN-6, REWIND, PIONEER 6), all reporting MACE
+hazard ratios versus placebo. The resulting network has a **star topology**:
+both treatment classes connect to Placebo, but no trial directly compares
+SGLT2i to GLP-1RA.
+
+### A methodological correction made during this analysis
+
+An earlier version of this analysis inadvertently combined SGLT2i trials'
+heart-failure hospitalization outcome with GLP-1RA trials' MACE outcome —
+different endpoints entirely. This produced an apparent ~19% advantage for
+SGLT2i. Rebuilding the network using **MACE consistently across both drug
+classes** changed the substantive conclusion to no significant difference.
+This is retained here as a methodological note: **NMA requires strict outcome
+consistency across all included trials**, and violating this assumption can
+produce a confidently wrong answer rather than merely an imprecise one.
+
+### Statistical analysis
+
+Hazard ratios were pooled on the log scale using a random-effects,
+graph-theoretical network meta-analysis (`netmeta` package), with placebo as
+the reference treatment.
+
+## Results
+
+```{r}
+#| label: vs-placebo-table
+
+tibble(
+  Treatment = c("GLP1", "SGLT2i"),
+  `HR vs. Placebo` = c(
+    paste0(round(exp(net$TE.random["GLP1","Placebo"]*-1),2)),
+    paste0(round(exp(net$TE.random["SGLT2i","Placebo"]*-1),2))
+  )
+) %>% knitr::kable(caption = "Network estimates vs. placebo (random effects).")
+```
+
+```{r}
+#| label: netgraph
+#| fig-width: 6
+#| fig-height: 5
+
+netgraph(net, points = TRUE, cex.points = 3, col = "steelblue")
+```
+
+The network graph shows the star topology: both drug classes connect only
+through placebo, with no direct SGLT2i-vs-GLP1RA trial evidence.
+
+```{r}
+#| label: league
+
+netleague(net, digits = 3)
+```
+
+### Indirect comparison: SGLT2i vs. GLP-1RA
+
+The indirectly estimated hazard ratio for SGLT2i versus GLP-1RA on MACE was
+**`r round(sglt2_vs_glp1, 2)`** (95% CI `r round(sglt2_vs_glp1_lower,2)`–`r round(sglt2_vs_glp1_upper,2)`).
+The confidence interval crosses 1.0, indicating **no statistically significant
+difference** between the two drug classes on this outcome.
+
+### Heterogeneity and consistency
+
+```{r}
+#| label: het
+
+tibble(
+  Statistic = c("I² (heterogeneity)", "tau²", "Q (between-designs)"),
+  Value = c(paste0(round(net$I2*100,1), "%"), round(net$tau2, 4), "Not testable (0 df)")
+) %>% knitr::kable(caption = "Heterogeneity and consistency diagnostics.")
+```
+
+No heterogeneity was detected within the network (I² = 0%). However, because
+the network has a star topology with no closed loops connecting SGLT2i and
+GLP-1RA directly, the formal statistical consistency test (comparing direct
+vs. indirect evidence) had zero degrees of freedom — **there was no closed loop
+available to test.** This means the validity of the indirect estimate rests
+entirely on an untestable transitivity assumption: that the SGLT2i and GLP-1RA
+trial populations are sufficiently similar (baseline cardiovascular risk, era,
+background therapy) that combining them through placebo is valid.
+
+## Limitations
+
+This network cannot be empirically checked for consistency due to its star
+topology — a structural limitation, not a flaw in execution. The trials differ
+in enrolled populations (e.g., EMPA-REG enrolled ~99% with established
+cardiovascular disease versus lower proportions in some GLP-1RA trials), which
+is a plausible transitivity violation not captured by any diagnostic reported
+here. The indirect estimate should be interpreted as hypothesis-generating,
+not as a substitute for a head-to-head trial.
+
+## Conclusion
+
+Based on indirect comparison through a placebo-anchored network, SGLT2
+inhibitors and GLP-1 receptor agonists show no statistically significant
+difference in MACE reduction, despite each showing a significant benefit
+versus placebo individually. This analysis also illustrates a core NMA
+principle: outcome consistency across the evidence network is a precondition
+for valid inference, and violating it can silently reverse a conclusion rather
+than merely widen its uncertainty.
+
+## References
+
+1. Zinman B, et al. EMPA-REG OUTCOME. *N Engl J Med.* 2015;373(22):2117–2128.
+2. Neal B, et al. CANVAS Program. *N Engl J Med.* 2017;377(7):644–657.
+3. Wiviott SD, et al. DECLARE-TIMI 58. *N Engl J Med.* 2019;380(4):347–357.
+4. Cannon CP, et al. VERTIS-CV. *N Engl J Med.* 2020;383(15):1425–1435.
+5. Marso SP, et al. LEADER. *N Engl J Med.* 2016;375(4):311–322.
+6. Marso SP, et al. SUSTAIN-6. *N Engl J Med.* 2016;375(19):1834–1844.
+7. Gerstein HC, et al. REWIND. *Lancet.* 2019;394(10193):121–130.
+8. Husain M, et al. PIONEER 6. *N Engl J Med.* 2019;381(9):841–851.
